@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Greedy Best First Search Visualization</title>
+<style>
+  body {
+    margin: 0;
+    background: #1e1e1e;
+    color: #eee;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+  canvas {
+    border: 2px solid #333;
+    background: #202020;
+  }
+</style>
+</head>
+<body>
+<canvas id="grid" width="800" height="800"></canvas>
+
+<script>
+const canvas = document.getElementById("grid");
+const ctx = canvas.getContext("2d");
+
+const cellSize = 40;
+const ROWS = canvas.height / cellSize;
+const COLS = canvas.width / cellSize;
+const DIAGONALS = true;
+
+const COLORS = {
+  BLUE: "#3264c8",
+  GREEN: "#00b450",
+  RED: "#dc3232",
+  BORDER: "#14143c",
+  BG: "#1e1e1e",
+  TEXT: "#f0f0f0",
+  WALL: "#282828",
+  PATH: "#9595fa",
+};
+
+class Cell {
+  constructor(row, col) {
+    this.row = row;
+    this.col = col;
+    this.cost = 1;
+    this.heuristic = 0;
+    this.isWall = false;
+    this.color = COLORS.BLUE;
+  }
+
+  calculateHeuristic(endRow, endCol) {
+    if (this.isWall) {
+      this.heuristic = Infinity;
+    } else {
+      this.heuristic = Math.abs(this.row - endRow) + Math.abs(this.col - endCol);
+    }
+  }
+}
+
+const grid = Array.from({ length: ROWS }, (_, r) =>
+  Array.from({ length: COLS }, (_, c) => new Cell(r, c))
+);
+
+function inBounds(r, c) {
+  return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+}
+
+function getNeighbors(r, c) {
+  const dirs4 = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
+  const dirs8 = [...dirs4, [-1, -1], [-1, 1], [1, -1], [1, 1]];
+  const dirs = DIAGONALS ? dirs8 : dirs4;
+  const neighbors = [];
+  for (const [dr, dc] of dirs) {
+    const nr = r + dr,
+      nc = c + dc;
+    if (inBounds(nr, nc) && !grid[nr][nc].isWall) {
+      neighbors.push([nr, nc]);
+    }
+  }
+  return neighbors;
+}
+
+function recomputeHeuristics(endPos) {
+  const [er, ec] = endPos;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      grid[r][c].calculateHeuristic(er, ec);
+    }
+  }
+}
+
+function clearPathColors(start, end) {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = grid[r][c];
+      if (cell.isWall) cell.color = COLORS.WALL;
+      else cell.color = COLORS.BLUE;
+    }
+  }
+  grid[start[0]][start[1]].color = COLORS.GREEN;
+  grid[end[0]][end[1]].color = COLORS.RED;
+}
+
+function greedyBestFirst(start, end) {
+  const [sr, sc] = start;
+  const [er, ec] = end;
+  const pq = [[grid[sr][sc].heuristic, [sr, sc]]];
+  const cameFrom = {};
+  const visited = new Set();
+
+  while (pq.length > 0) {
+    pq.sort((a, b) => a[0] - b[0]);
+    const [, [cr, cc]] = pq.shift();
+    const key = `${cr},${cc}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+
+    if (cr === er && cc === ec) {
+      const path = [[er, ec]];
+      let cur = `${er},${ec}`;
+      while (cameFrom[cur]) {
+        const [r, c] = cameFrom[cur];
+        path.push([r, c]);
+        cur = `${r},${c}`;
+      }
+      return path.reverse();
+    }
+
+    for (const [nr, nc] of getNeighbors(cr, cc)) {
+      const nkey = `${nr},${nc}`;
+      if (!visited.has(nkey)) {
+        if (!cameFrom[nkey]) cameFrom[nkey] = [cr, cc];
+        pq.push([grid[nr][nc].heuristic, [nr, nc]]);
+      }
+    }
+  }
+
+  return null;
+}
+
+function drawGrid(start, end) {
+  ctx.fillStyle = COLORS.BG;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.font = "10px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = grid[r][c];
+      let color = cell.color;
+      if (cell.isWall) color = COLORS.WALL;
+      if (start && r === start[0] && c === start[1]) color = COLORS.GREEN;
+      if (end && r === end[0] && c === end[1]) color = COLORS.RED;
+
+      ctx.fillStyle = color;
+      ctx.fillRect(c * cellSize, r * cellSize, cellSize, cellSize);
+      ctx.strokeStyle = COLORS.BORDER;
+      ctx.strokeRect(c * cellSize, r * cellSize, cellSize, cellSize);
+
+      const display = cell.isWall ? "∞" : cell.heuristic.toString();
+      ctx.fillStyle = COLORS.TEXT;
+      ctx.fillText(display, c * cellSize + cellSize / 2, r * cellSize + cellSize / 2);
+    }
+  }
+}
+
+function getCellFromMouse(x, y) {
+  const c = Math.floor(x / cellSize);
+  const r = Math.floor(y / cellSize);
+  return inBounds(r, c) ? [r, c] : null;
+}
+
+let start = null;
+let end = null;
+
+canvas.addEventListener("mousedown", (e) => {
+  const cell = getCellFromMouse(e.offsetX, e.offsetY);
+  if (!cell) return;
+  const [r, c] = cell;
+
+  if (e.button === 0) {
+    // Left click
+    if (!start) {
+      start = [r, c];
+      grid[r][c].color = COLORS.GREEN;
+    } else if (!end && (r !== start[0] || c !== start[1])) {
+      end = [r, c];
+      grid[r][c].color = COLORS.RED;
+    }
+  } else if (e.button === 2) {
+    // Right click
+    e.preventDefault();
+    if (start && r === start[0] && c === start[1]) return;
+    if (end && r === end[0] && c === end[1]) return;
+    const target = grid[r][c];
+    target.isWall = !target.isWall;
+  } else if (e.button === 1 && start && end) {
+    // Middle click
+    recomputeHeuristics(end);
+    clearPathColors(start, end);
+    const path = greedyBestFirst(start, end);
+    if (!path) {
+      console.log("No path found");
+    } else {
+      console.log("Path found:", path);
+      for (const [pr, pc] of path) {
+        if (
+          (pr !== start[0] || pc !== start[1]) &&
+          (pr !== end[0] || pc !== end[1])
+        ) {
+          grid[pr][pc].color = COLORS.PATH;
+        }
+      }
+    }
+  }
+});
+
+setInterval(() => {
+  drawGrid(start, end);
+}, 50);
+
+canvas.oncontextmenu = () => false; // disable context menu
+</script>
+</body>
+</html>
